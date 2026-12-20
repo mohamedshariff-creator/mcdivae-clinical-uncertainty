@@ -1,14 +1,50 @@
 """
 Experiment 2: Post-Deployment Hospital Covariate Shift & Safety Telemetry
-Evaluates dual-signal drift detection (Epistemic Variance + Regularized Mahalanobis Distance D_M)
-under external hospital covariate shift and elevated missingness (25% -> 45%).
+Self-contained implementation evaluating dual-signal drift detection (Epistemic Variance +
+Regularized Mahalanobis Distance D_M) under external hospital shift and 45% missingness.
 """
 
 import numpy as np
 import torch
+import torch.nn as nn
 from sklearn.datasets import fetch_openml
 from sklearn.preprocessing import StandardScaler
-from _01_tabular_calibration import MCDIVAE, masked_elbo_loss, set_seed
+
+
+class MCDIVAE(nn.Module):
+    def __init__(self, input_dim: int, hidden_dim: int = 64, latent_dim: int = 16, p_drop: float = 0.25):
+        super().__init__()
+        self.encoder = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(p_drop),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(p_drop),
+        )
+        self.fc_mu = nn.Linear(hidden_dim, latent_dim)
+        self.fc_logvar = nn.Linear(hidden_dim, latent_dim)
+        self.decoder = nn.Sequential(
+            nn.Linear(latent_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(p_drop),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(p_drop),
+            nn.Linear(hidden_dim, input_dim),
+        )
+
+    def forward(self, x_m: torch.Tensor):
+        h = self.encoder(x_m)
+        mu, logvar = self.fc_mu(h), self.fc_logvar(h)
+        z = mu + torch.exp(0.5 * logvar) * torch.randn_like(logvar)
+        return self.decoder(z), mu, logvar
+
+
+def masked_elbo_loss(recon, x_true, mask, mu, logvar, beta: float = 0.1):
+    recon_loss = ((recon - x_true) ** 2 * mask).sum(dim=1).mean()
+    kl_loss = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp(), dim=1).mean()
+    return recon_loss + beta * kl_loss
 
 
 def regularized_mahalanobis(X_train: np.ndarray, X_eval: np.ndarray, reg: float = 1e-2) -> np.ndarray:
@@ -21,7 +57,9 @@ def regularized_mahalanobis(X_train: np.ndarray, X_eval: np.ndarray, reg: float 
 
 
 def run_shift_telemetry():
-    set_seed(42)
+    np.random.seed(42)
+    torch.manual_seed(42)
+
     heart = fetch_openml(data_id=43612, as_frame=True, parser="auto")
     df = heart.data.select_dtypes(include=[np.number]).dropna().iloc[:297]
     X_raw = df.to_numpy(dtype=np.float32)
@@ -74,11 +112,10 @@ def run_shift_telemetry():
     rmse_id, var_id, dm_id = evaluate_cohort(X_id, 0.25, 10)
     rmse_ext, var_ext, dm_ext = evaluate_cohort(X_ext, 0.45, 20)
 
-    print("Post-Deployment Hospital Shift Telemetry:")
+    print("Table 2: Post-Deployment Hospital Shift Telemetry")
     print(f"  In-Distribution (25% MCAR) | RMSE: {rmse_id:.3f} | Var: {var_id:.3f} | D_M: {dm_id:.2f} -> Normal Operation")
     print(f"  Shifted External (45% Miss)| RMSE: {rmse_ext:.3f} | Var: {var_ext:.3f} | D_M: {dm_ext:.2f} -> Drift Alert -> Clinician Deferral")
 
 
 if __name__ == "__main__":
     run_shift_telemetry()
-
