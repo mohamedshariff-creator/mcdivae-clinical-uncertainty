@@ -4,6 +4,8 @@ Clinical Uncertainty
 
 **Author:** Mohamed K. Sheriff, MSc  
 **Preprint:** `Sheriff_2027_Clinical_Uncertainty_Manuscript.pdf` (included in repository)
+**Preprint:** [Zenodo Preprint (DOI: 10.5281/zenodo.25451725)](https://doi.org) | `Sheriff_2027_Clinical_Uncertainty_Manuscript.pdf`
+
 
 ## Overview
 
