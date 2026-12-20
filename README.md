@@ -14,6 +14,6 @@ This repository provides the reproducible PyTorch implementation accompanying ou
 
 ## Quickstart
 ```bash
-pip install numpy scipy scikit-learn scikit-image matplotlib torch
-python 01_tabular_calibration.py
+pip install -r requirements.txt
+python src/experiments/01_tabular_calibration.py
 ```
