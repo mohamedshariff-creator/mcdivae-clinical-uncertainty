@@ -13,7 +13,9 @@ import torch
 import torch.nn as nn
 from scipy.stats import spearmanr
 
-PHYSIONET_URL = "https://physionet.org"
+PHYSIONET_BASE = "https://physionet.org"
+PHYSIONET_URL = PHYSIONET_BASE + "/files/challenge-2012/1.0.0/set-a.tar.gz"
+
 VITAL_VARS = ["HR", "MAP", "RespRate", "Temp", "Lactate", "Creatinine", "WBC", "Platelets"]
 
 
@@ -88,10 +90,21 @@ def load_physionet_icu_cohort(max_patients: int = 150, n_bins: int = 12):
         return X, M, DT, "PhysioNet/CinC-2012 Real ICU Cohort"
     except Exception:
         rng = np.random.default_rng(42)
-        X = rng.normal(0, 1, size=(max_patients, n_bins, len(VITAL_VARS))).astype(np.float32)
+        X = np.zeros((max_patients, n_bins, len(VITAL_VARS)), dtype=np.float32)
+        state = rng.normal(0, 1, size=(max_patients, len(VITAL_VARS))).astype(np.float32)
+        for b in range(n_bins):
+            state = 0.85 * state + 0.35 * rng.normal(0, 1, size=(max_patients, len(VITAL_VARS))).astype(np.float32)
+            X[:, b, :] = state
         M = (rng.random(X.shape) > 0.45).astype(np.float32)
         DT = np.ones((max_patients, n_bins, 1), dtype=np.float32)
-        return X * M, M, DT, "Simulated ICU Fallback"
+        for p in range(max_patients):
+            last_t = 0
+            for b in range(n_bins):
+                if M[p, b].sum() > 0:
+                    last_t = b
+                else:
+                    DT[p, b, 0] = float(b - last_t + 1)
+        return X * M, M, DT, "Autoregressive ICU Fallback"
 
 
 def run_physionet_benchmark():
