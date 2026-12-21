@@ -16,6 +16,8 @@ Reproducible PyTorch suite for calibrated epistemic uncertainty across five clin
 3. `03_brain_mri.py` — Patch-based low-field brain MRI voxel uncertainty mapping.
 4. `04_longitudinal_gru.py` — Time-aware recurrent dynamics across irregular follow-up gaps.
 5. `05_tumor_evolution_uncertainty.py` — Treatment-conditioned tumor evolution and resistance drift uncertainty.
+6. `06_physionet_icu_uncertainty.py` — Real-world irregular ICU time-series calibration on the open PhysioNet/CinC 2012 clinical cohort.
+
 
 ## Quickstart
 ```bash
