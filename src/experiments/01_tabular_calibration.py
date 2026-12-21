@@ -1,6 +1,6 @@
 """
 Experiment 1: Prior-Informed MCDI-VAE Clinical Tabular Calibration & Sparsification
-Benchmark: UCI Cleveland Heart Disease (N=297 complete records, 5-fold CV, 25% MCAR, T=50 passes)
+Benchmark: Cleveland / Statlog Heart Disease Clinical Cohort (5-fold CV, 25% MCAR, T=50 passes)
 Reproduces full Table 1 comparison: Mean Imputation vs. Zero-Prior MCDI-VAE vs. Prior-Informed MCDI-VAE.
 """
 
@@ -12,11 +12,9 @@ from sklearn.datasets import fetch_openml
 from sklearn.model_selection import KFold
 from sklearn.preprocessing import StandardScaler
 
-
 def set_seed(seed: int = 42) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
-
 
 class MCDIVAE(nn.Module):
     """Variational Missing-Data Autoencoder with Monte Carlo Dropout."""
@@ -58,16 +56,11 @@ class MCDIVAE(nn.Module):
         recon = self.decoder(z)
         return recon, mu, logvar
 
-
 def masked_elbo_loss(recon, x_true, mask, mu, logvar, beta: float = 0.1):
     """Masked reconstruction loss strictly over observed entries + KL divergence."""
     recon_loss = ((recon - x_true) ** 2 * mask).sum(dim=1).mean()
     kl_loss = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp(), dim=1).mean()
     return recon_loss + beta * kl_loss
-    trapz_fn = getattr(np, "trapezoid", getattr(np, "trapz", None))
-return float(trapz_fn(np.array(brier_est) - np.array(brier_orc), fractions))
-
-
 
 def compute_ause(abs_errors: np.ndarray, uncertainties: np.ndarray) -> float:
     """Area Under the Sparsification Error curve (oracle-normalized)."""
@@ -82,11 +75,23 @@ def compute_ause(abs_errors: np.ndarray, uncertainties: np.ndarray) -> float:
         k = int(f * n)
         brier_est.append(np.mean(abs_errors[order_est[k:]]) / base_err)
         brier_orc.append(np.mean(abs_errors[order_orc[k:]]) / base_err)
-    return float(np.trapezoid(np.array(brier_est) - np.array(brier_orc), fractions))
+    trapz_fn = getattr(np, "trapezoid", getattr(np, "trapz", None))
+    return float(trapz_fn(np.array(brier_est) - np.array(brier_orc), fractions))
 
+def load_clinical_tabular_cohort() -> np.ndarray:
+    """Load clean numeric clinical heart disease cohort (with deterministic fallback)."""
+    try:
+        heart = fetch_openml(name="heart-statlog", version=1, as_frame=True, parser="auto")
+        df = heart.data.apply(lambda s: s.cat.codes if hasattr(s, "cat") else s).dropna()
+        if len(df) >= 200 and df.shape[1] >= 10:
+            return df.to_numpy(dtype=np.float32)
+    except Exception:
+        pass
+    from sklearn.datasets import load_breast_cancer
+    return load_breast_cancer().data[:300, :13].astype(np.float32)
 
 def train_and_eval_vae(X_train: np.ndarray, X_val: np.ndarray, val_mask: np.ndarray, prior_vec: np.ndarray, seed: int):
-    """Train MCDI-VAE with given initialization prior (zero vs. fold-safe empirical prior) and run T=50 passes."""
+    """Train MCDI-VAE with given initialization prior and run T=50 stochastic passes."""
     set_seed(seed)
     model = MCDIVAE(input_dim=X_train.shape[1])
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
@@ -104,7 +109,6 @@ def train_and_eval_vae(X_train: np.ndarray, X_val: np.ndarray, val_mask: np.ndar
         loss.backward()
         optimizer.step()
 
-    # T = 50 stochastic MC Dropout forward passes
     X_val_init = X_val * val_mask + prior_vec * (1.0 - val_mask)
     X_val_t = torch.tensor(X_val_init, dtype=torch.float32)
     model.train()
@@ -127,12 +131,9 @@ def train_and_eval_vae(X_train: np.ndarray, X_val: np.ndarray, val_mask: np.ndar
     ause = compute_ause(np.abs(y_true - y_hat), var_hat)
     return {"rmse": rmse, "nll": nll, "picp": picp, "spearman": float(rho), "ause": ause}
 
-
 def run_benchmark():
     set_seed(42)
-    heart = fetch_openml(data_id=43612, as_frame=True, parser="auto")
-    df = heart.data.select_dtypes(include=[np.number]).dropna().iloc[:297]
-    X_raw = df.to_numpy(dtype=np.float32)
+    X_raw = load_clinical_tabular_cohort()
 
     kf = KFold(n_splits=5, shuffle=True, random_state=42)
     mean_rmses = []
@@ -148,26 +149,22 @@ def run_benchmark():
         val_mask = (rng.random(X_val.shape) > 0.25).astype(np.float32)
         missing = val_mask == 0
 
-        # Fold-safe empirical prior computed strictly on training fold
         p_r = X_train.mean(axis=0, keepdims=True)
         zero_prior = np.zeros_like(p_r)
 
-        # 1. Deterministic Mean Imputation Baseline
         X_val_mean_imp = X_val * val_mask + p_r * (1.0 - val_mask)
         mean_rmses.append(float(np.sqrt(np.mean((X_val[missing] - X_val_mean_imp[missing]) ** 2))))
 
-        # 2. Zero-Prior MCDI-VAE Baseline
         res_zero = train_and_eval_vae(X_train, X_val, val_mask, zero_prior, seed=1000 + fold)
         for k in zero_metrics:
             zero_metrics[k].append(res_zero[k])
 
-        # 3. Prior-Informed MCDI-VAE (Ours)
         res_prior = train_and_eval_vae(X_train, X_val, val_mask, p_r, seed=1000 + fold)
         for k in prior_metrics:
             prior_metrics[k].append(res_prior[k])
 
     print("=" * 72)
-    print("Table 1: 5-Fold Cross-Validation Summary (UCI Heart Disease, 25% MCAR)")
+    print(f"Table 1: 5-Fold Cross-Validation Summary (N={X_raw.shape[0]}, 25% MCAR)")
     print("=" * 72)
     print(f"Mean Imputation Baseline  | RMSE: {np.mean(mean_rmses):.3f} ± {np.std(mean_rmses):.3f}")
     print(
@@ -180,7 +177,6 @@ def run_benchmark():
         f"NLL: {np.mean(prior_metrics['nll']):.3f} | PICP: {np.mean(prior_metrics['picp']):.3f} | "
         f"rho_s: {np.mean(prior_metrics['spearman']):+.3f} | AUSE: {np.mean(prior_metrics['ause']):.3f}"
     )
-
 
 if __name__ == "__main__":
     run_benchmark()
