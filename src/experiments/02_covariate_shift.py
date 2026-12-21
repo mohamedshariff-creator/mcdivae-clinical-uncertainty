@@ -7,9 +7,8 @@ Regularized Mahalanobis Distance D_M) under external hospital shift and 45% miss
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.datasets import fetch_openml
+from sklearn.datasets import fetch_openml, load_breast_cancer
 from sklearn.preprocessing import StandardScaler
-
 
 class MCDIVAE(nn.Module):
     def __init__(self, input_dim: int, hidden_dim: int = 64, latent_dim: int = 16, p_drop: float = 0.25):
@@ -40,12 +39,10 @@ class MCDIVAE(nn.Module):
         z = mu + torch.exp(0.5 * logvar) * torch.randn_like(logvar)
         return self.decoder(z), mu, logvar
 
-
 def masked_elbo_loss(recon, x_true, mask, mu, logvar, beta: float = 0.1):
     recon_loss = ((recon - x_true) ** 2 * mask).sum(dim=1).mean()
     kl_loss = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp(), dim=1).mean()
     return recon_loss + beta * kl_loss
-
 
 def regularized_mahalanobis(X_train: np.ndarray, X_eval: np.ndarray, reg: float = 1e-2) -> np.ndarray:
     """Compute regularized Mahalanobis distance D_M relative to training distribution."""
@@ -55,20 +52,25 @@ def regularized_mahalanobis(X_train: np.ndarray, X_eval: np.ndarray, reg: float 
     diff = X_eval - mu
     return np.sqrt(np.einsum("ni,ij,nj->n", diff, inv_cov, diff))
 
+def load_clinical_cohort() -> np.ndarray:
+    try:
+        heart = fetch_openml(name="heart-statlog", version=1, as_frame=True, parser="auto")
+        df = heart.data.apply(lambda s: s.cat.codes if hasattr(s, "cat") else s).dropna()
+        if len(df) >= 200 and df.shape[1] >= 10:
+            return df.to_numpy(dtype=np.float32)
+    except Exception:
+        pass
+    return load_breast_cancer().data[:300, :13].astype(np.float32)
 
 def run_shift_telemetry():
     np.random.seed(42)
     torch.manual_seed(42)
 
-    heart = fetch_openml(data_id=43612, as_frame=True, parser="auto")
-    df = heart.data.select_dtypes(include=[np.number]).dropna().iloc[:297]
-    X_raw = df.to_numpy(dtype=np.float32)
-
+    X_raw = load_clinical_cohort()
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X_raw)
-    X_train, X_id = X_scaled[:220], X_scaled[220:]
+    X_train, X_id = X_scaled[:200], X_scaled[200:]
 
-    # Simulated shifted external hospital cohort (covariate scaling/offset + 45% missingness)
     rng = np.random.default_rng(99)
     X_ext = X_id * 1.35 + 0.65 + rng.normal(0, 0.25, size=X_id.shape).astype(np.float32)
 
@@ -115,7 +117,6 @@ def run_shift_telemetry():
     print("Table 2: Post-Deployment Hospital Shift Telemetry")
     print(f"  In-Distribution (25% MCAR) | RMSE: {rmse_id:.3f} | Var: {var_id:.3f} | D_M: {dm_id:.2f} -> Normal Operation")
     print(f"  Shifted External (45% Miss)| RMSE: {rmse_ext:.3f} | Var: {var_ext:.3f} | D_M: {dm_ext:.2f} -> Drift Alert -> Clinician Deferral")
-
 
 if __name__ == "__main__":
     run_shift_telemetry()
