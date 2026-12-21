@@ -1,4 +1,3 @@
-05_tumor_evolution_uncertainty.py — Treatment-conditioned tumor evolution and resistance drift uncertainty across irregular clinical follow-up intervals.
 """
 Experiment 5: Treatment-Conditioned Tumor Evolution & Resistance Uncertainty
 Models longitudinal tumor burden trajectories under therapy dosing across irregular
