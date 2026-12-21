@@ -128,8 +128,9 @@ def run_mri_experiment():
 
     mse = float(np.mean((clean_slice - recon_img) ** 2))
     psnr = float(10.0 * np.log10(1.0 / max(mse, 1e-12)))
+    brain_roi = clean_slice > 0.05
     abs_err = np.abs(clean_slice - recon_img)
-    rho, _ = spearmanr(unc_map.ravel(), abs_err.ravel())
+    rho, _ = spearmanr(unc_map[brain_roi].ravel(), abs_err[brain_roi].ravel())
 
     os.makedirs("figures", exist_ok=True)
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.6))
