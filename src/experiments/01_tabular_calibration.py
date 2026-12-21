@@ -64,6 +64,9 @@ def masked_elbo_loss(recon, x_true, mask, mu, logvar, beta: float = 0.1):
     recon_loss = ((recon - x_true) ** 2 * mask).sum(dim=1).mean()
     kl_loss = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp(), dim=1).mean()
     return recon_loss + beta * kl_loss
+    trapz_fn = getattr(np, "trapezoid", getattr(np, "trapz", None))
+return float(trapz_fn(np.array(brier_est) - np.array(brier_orc), fractions))
+
 
 
 def compute_ause(abs_errors: np.ndarray, uncertainties: np.ndarray) -> float:
